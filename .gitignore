@@ -1,0 +1,6 @@
+node_modules/
+.ink/
+dist/
+*.jks
+*.keystore
+.env.local
