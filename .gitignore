@@ -7,3 +7,7 @@ dist/
 
 # ink export output
 ink/design/exports/
+.gradle/
+build/
+local.properties
+.kotlin/
