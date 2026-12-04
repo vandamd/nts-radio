@@ -2,7 +2,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [ink.toml]
+    paths: [ink/ink.toml]
   workflow_dispatch:
     inputs:
       publish:
@@ -11,6 +11,9 @@ on:
         default: false
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: ink
 concurrency:
   group: app-release
   cancel-in-progress: false
@@ -33,7 +36,7 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
-        run: bun .github/ink-release.mjs metadata
+        run: bun ../.github/ink-release.mjs metadata
       - name: Check signing secrets
         if: steps.app.outputs.changed == 'true'
         env:
@@ -48,7 +51,7 @@ jobs:
       # The tag is created when the release is published, so a failed build leaves none behind.
       - name: Check the release tag is free
         if: steps.app.outputs.changed == 'true' && (github.event_name == 'push' || inputs.publish)
-        run: bun .github/ink-release.mjs tag --check
+        run: bun ../.github/ink-release.mjs tag --check
       - name: Install the pinned Ink release
         if: steps.app.outputs.changed == 'true'
         env:
@@ -56,14 +59,14 @@ jobs:
           INK_HOME: ${{ runner.temp }}/ink
           INK_BIN_DIR: ${{ runner.temp }}/ink-bin
         run: |
-          sh .github/install-ink.sh
+          sh ../.github/install-ink.sh
           echo "INK_HOME=$INK_HOME" >> "$GITHUB_ENV"
           echo "$INK_BIN_DIR" >> "$GITHUB_PATH"
           echo "$INK_HOME/current/bin" >> "$GITHUB_PATH"
       - id: tools
         if: steps.app.outputs.changed == 'true'
         name: Read Ink build requirements
-        run: bun .github/ink-release.mjs toolchain
+        run: bun ../.github/ink-release.mjs toolchain
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         if: steps.app.outputs.changed == 'true'
         with:
@@ -104,7 +107,7 @@ jobs:
         run: |
           umask 077
           printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/ink-release.jks"
-          bun .github/ink-release.mjs signing
+          bun ../.github/ink-release.mjs signing
           ink build
           # Older Ink releases include the architecture in the filename.
           apks=(dist/*.apk)
@@ -121,7 +124,7 @@ jobs:
         if: steps.app.outputs.changed == 'true'
         with:
           name: signed-apk
-          path: release/
+          path: ink/release/
           if-no-files-found: error
       - name: Publish the GitHub release
         if: steps.app.outputs.changed == 'true' && (github.event_name == 'push' || inputs.publish)
@@ -129,9 +132,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.app.outputs.version }}
         run: |
-          bun .github/ink-release.mjs tag
+          bun ../.github/ink-release.mjs tag
           if ! gh release view "v$VERSION" > /dev/null 2>&1; then
-            bun .github/ink-release.mjs notes > release/notes.md
+            bun ../.github/ink-release.mjs notes > release/notes.md
             flags=()
             if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
             gh release create "v$VERSION" --verify-tag --title "v$VERSION" \

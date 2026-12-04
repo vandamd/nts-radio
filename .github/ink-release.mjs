@@ -26,7 +26,7 @@ switch (process.argv[2]) {
   case "metadata": {
     if (!versionPattern.test(config.version) || !Number.isInteger(config.version_code))
       throw new Error("ink.toml needs a valid version and version_code");
-    const previous = spawnSync("git", ["show", `${process.env.BEFORE}:ink.toml`], {
+    const previous = spawnSync("git", ["show", `${process.env.BEFORE}:./ink.toml`], {
       encoding: "utf8",
     });
     const old = previous.status === 0 ? Bun.TOML.parse(previous.stdout) : null;

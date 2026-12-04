@@ -1,4 +1,4 @@
-<img src="assets/header.png" alt="App header">
+<img src="ink/assets/header.png" alt="App header">
 
 <p>An app to play NTS Radio Live shows and Infinite Mixtapes.</p>
 
