@@ -2,7 +2,8 @@ import type { AudioItem, usePlayer } from "@ink/audio";
 import { createContext, useContext } from "react";
 import type { MixtapeTitles, Programmes, RadioStream } from "./streams";
 
-type Player = ReturnType<typeof usePlayer>;
+/** The parts of the player that pages use. */
+type Player = Pick<ReturnType<typeof usePlayer>, "state" | "pause">;
 
 export interface Radio {
   player: Player;

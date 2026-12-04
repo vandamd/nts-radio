@@ -14,10 +14,27 @@ import {
 
 const REFRESH_INTERVAL = 60_000;
 
-// Station details start loading with the app, so the playing screen can open complete.
-const firstProgrammes = fetchLiveProgrammes();
-const firstMixtapeTitles = fetchMixtapeTitles();
-const firstDetails = Promise.allSettled([firstProgrammes, firstMixtapeTitles]);
+let firstLoad:
+  | {
+      programmes: Promise<Programmes>;
+      mixtapeTitles: Promise<MixtapeTitles>;
+      details: Promise<unknown>;
+    }
+  | undefined;
+
+/** Station details start loading as the app first renders, so the playing screen can open complete. */
+function loadFirstDetails() {
+  if (!firstLoad) {
+    const programmes = fetchLiveProgrammes();
+    const mixtapeTitles = fetchMixtapeTitles();
+    firstLoad = {
+      programmes,
+      mixtapeTitles,
+      details: Promise.allSettled([programmes, mixtapeTitles]),
+    };
+  }
+  return firstLoad;
+}
 
 /** Uses `first`, then reloads every minute, keeping the last result when the network fails. */
 function useRefreshed<T>(first: Promise<T>, load: () => Promise<T>, initial: T) {
@@ -40,12 +57,13 @@ function useRefreshed<T>(first: Promise<T>, load: () => Promise<T>, initial: T) 
 
 export default function Layout() {
   const player = usePlayer({ session: "nts", mode: "detached" });
+  const first = loadFirstDetails();
   const [programmes, refreshProgrammes] = useRefreshed<Programmes>(
-    firstProgrammes,
+    first.programmes,
     fetchLiveProgrammes,
     {},
   );
-  const [mixtapeTitles] = useRefreshed<MixtapeTitles>(firstMixtapeTitles, fetchMixtapeTitles, {});
+  const [mixtapeTitles] = useRefreshed<MixtapeTitles>(first.mixtapeTitles, fetchMixtapeTitles, {});
   const [chosen, setChosen] = useState<RadioStream | null>(null);
   const [starting, setStarting] = useState(false);
   const { ready, current: item } = player.state;
@@ -91,7 +109,7 @@ export default function Layout() {
       radio.play(next).catch(() => undefined);
       // Open once the station's details have loaded. Ink then holds the new screen until its
       // cover loads, so it appears complete with only the audio still loading.
-      await firstDetails;
+      await first.details;
       navigate("/playing");
     },
     async play(next: RadioStream) {

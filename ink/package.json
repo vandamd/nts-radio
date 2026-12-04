@@ -17,6 +17,7 @@
   "scripts": {
     "build": "ink build",
     "check": "ink check",
-    "dev": "ink dev"
+    "dev": "ink dev",
+    "screenshots": "sh design/screenshots.sh"
   }
 }

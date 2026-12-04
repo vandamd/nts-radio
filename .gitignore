@@ -4,3 +4,6 @@ dist/
 *.jks
 *.keystore
 .env.local
+
+# ink export output
+ink/design/exports/
