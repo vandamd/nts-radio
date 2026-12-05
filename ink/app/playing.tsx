@@ -1,6 +1,7 @@
 import { EmptyState, type Playback, PlayingScreen, Screen } from "ink";
 import { useEffect, useState } from "react";
 import { queueItem, useRadio } from "../lib/radio";
+import { useSettings } from "../lib/settings";
 import type { LiveProgramme } from "../lib/streams";
 
 /**
@@ -39,6 +40,7 @@ export default function Playing() {
   const { state } = player;
   const programme = stream?.kind === "live" ? programmes[stream.channel] : undefined;
   const now = useNow(programme);
+  const hideImage = useSettings()?.hidePlayingImage ?? true;
   const [failure, setFailure] = useState<string | null>(null);
 
   if (!stream) {
@@ -76,7 +78,7 @@ export default function Playing() {
 
   return (
     <PlayingScreen
-      image={item.artwork}
+      image={hideImage ? undefined : item.artwork}
       title={item.title}
       artists={[{ name: failure ?? state.error?.message ?? item.artist ?? "" }]}
       playback={playback}

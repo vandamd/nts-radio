@@ -9,6 +9,7 @@
         "@ink/files": "npm:ink-framework-files@0.1.0-alpha.26",
         "@ink/lightos": "npm:ink-framework-lightos@0.1.0-alpha.26",
         "@ink/network": "npm:ink-framework-network@0.1.0-alpha.26",
+        "@ink/store": "npm:ink-framework-store@0.1.0-alpha.26",
         "ink": "npm:ink-framework@0.1.0-alpha.26",
         "react": "19.2.8",
         "valibot": "1.5.0",
@@ -27,6 +28,8 @@
     "@ink/lightos": ["ink-framework-lightos@0.1.0-alpha.26", "", { "peerDependencies": { "ink": "npm:ink-framework@0.1.0-alpha.26", "react": "19.2.8" } }, "sha512-TvVKFEADYP4hQySDRmemZjRmSAK7bBXYzP3i5Vt/NtX/MdHQi1pB/WsqOz1FratoEfYrqGw8SFhYiK9dhbgCQA=="],
 
     "@ink/network": ["ink-framework-network@0.1.0-alpha.26", "", { "dependencies": { "@types/whatwg-url": "13.0.0", "web-streams-polyfill": "4.3.0", "whatwg-url": "14.2.0" }, "peerDependencies": { "@ink/files": "npm:ink-framework-files@0.1.0-alpha.26", "ink": "npm:ink-framework@0.1.0-alpha.26" } }, "sha512-EMnWy+ZZiU2KjAcDxafp3/kcdF9gtiO6dHnR0IuNJcv52KL9KH3Vfaf/XJiS/eiLjvXVMZppUJ22vnuZ/wgAKQ=="],
+
+    "@ink/store": ["ink-framework-store@0.1.0-alpha.26", "", { "peerDependencies": { "ink": "npm:ink-framework@0.1.0-alpha.26" } }, "sha512-MaK1tfFu6UQNt/2Xw3ohlF9usV0FGQ8xH0D0B5dkofYqwCqwNqG/y9hMR53JlMT6MFOv+LOQsy3XC1viGwG8BA=="],
 
     "@types/react": ["@types/react@19.2.18", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-AnzbBERsrLKtk2XSfTbYRLjQPdy116Sty4q+T+Bp3IC4l6jNBvreVPAHmpq9qhXQM7CXZPjLVmGMw9sy+hxQ3w=="],
 

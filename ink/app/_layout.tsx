@@ -4,6 +4,7 @@ import { navigate, Slot } from "ink";
 import { useEffect, useReducer, useState } from "react";
 import { fetchLiveProgrammes, fetchMixtapeTitles } from "../lib/nts";
 import { queueItem, type Radio, RadioContext } from "../lib/radio";
+import { settings } from "../lib/settings";
 import {
   findStream,
   type MixtapeTitles,
@@ -116,9 +117,9 @@ export default function Layout() {
   async function open(next: RadioStream) {
     // Playback errors are shown on the playing screen.
     play(next).catch(() => undefined);
-    // Open once the station's details have loaded. Ink then holds the new screen until its
-    // cover loads, so it appears complete with only the audio still loading.
-    await first.details;
+    // Open once the station's details and settings have loaded. Ink then holds the new screen
+    // until its cover loads, so it appears complete with only the audio still loading.
+    await Promise.all([first.details, settings.get().catch(() => undefined)]);
     navigate("/playing");
   }
   const radio: Radio = { player, programmes, mixtapeTitles, stream, starting, open, play };

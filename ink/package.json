@@ -4,6 +4,7 @@
     "@ink/files": "npm:ink-framework-files@0.1.0-alpha.26",
     "@ink/lightos": "npm:ink-framework-lightos@0.1.0-alpha.26",
     "@ink/network": "npm:ink-framework-network@0.1.0-alpha.26",
+    "@ink/store": "npm:ink-framework-store@0.1.0-alpha.26",
     "ink": "npm:ink-framework@0.1.0-alpha.26",
     "react": "19.2.8",
     "valibot": "1.5.0"
