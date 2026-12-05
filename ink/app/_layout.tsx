@@ -36,17 +36,21 @@ function loadFirstDetails() {
   return firstLoad;
 }
 
+/** Keeps the current details when a load returns the same ones, so nothing re-renders. */
+const latest = <T,>(current: T, next: T) =>
+  JSON.stringify(current) === JSON.stringify(next) ? current : next;
+
 /** Uses `first`, then reloads every minute, keeping the last result when the network fails. */
 function useRefreshed<T>(first: Promise<T>, load: () => Promise<T>, initial: T) {
-  const [value, setValue] = useState(initial);
+  const [value, update] = useReducer(latest<T>, initial);
   // Bumping the request count reloads straight away and restarts the interval.
   const [requests, refresh] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    first.then(setValue, () => undefined);
+    first.then(update, () => undefined);
   }, [first]);
   useEffect(() => {
     const reload = () => {
-      load().then(setValue, () => undefined);
+      load().then(update, () => undefined);
     };
     if (requests > 0) reload();
     const interval = setInterval(reload, REFRESH_INTERVAL);
@@ -98,32 +102,26 @@ export default function Layout() {
     replace(item.id, next).catch(() => undefined);
   }, [ready, item, programmes, mixtapeTitles, replace]);
 
-  const radio: Radio = {
-    player,
-    programmes,
-    mixtapeTitles,
-    stream,
-    starting,
-    async open(next: RadioStream) {
-      // Playback errors are shown on the playing screen.
-      radio.play(next).catch(() => undefined);
-      // Open once the station's details have loaded. Ink then holds the new screen until its
-      // cover loads, so it appears complete with only the audio still loading.
-      await first.details;
-      navigate("/playing");
-    },
-    async play(next: RadioStream) {
-      setChosen(next);
-      setStarting(true);
-      try {
-        // Reloading the queue drops any buffered audio, so playback starts at the live edge.
-        await player.setQueue([queueItem(next, programmes, mixtapeTitles)]);
-        await player.play();
-      } finally {
-        setStarting(false);
-      }
-    },
-  };
+  // Built from the player's stable commands so the React Compiler can memoize them and player state
+  // changes don't re-render the station list. It won't compile `try`/`finally`, hence the promise chain.
+  const { setQueue, play: start } = player;
+  async function play(next: RadioStream) {
+    setChosen(next);
+    setStarting(true);
+    // Reloading the queue drops any buffered audio, so playback starts at the live edge.
+    await setQueue([queueItem(next, programmes, mixtapeTitles)])
+      .then(() => start())
+      .finally(() => setStarting(false));
+  }
+  async function open(next: RadioStream) {
+    // Playback errors are shown on the playing screen.
+    play(next).catch(() => undefined);
+    // Open once the station's details have loaded. Ink then holds the new screen until its
+    // cover loads, so it appears complete with only the audio still loading.
+    await first.details;
+    navigate("/playing");
+  }
+  const radio: Radio = { player, programmes, mixtapeTitles, stream, starting, open, play };
 
   return (
     <RadioContext.Provider value={radio}>

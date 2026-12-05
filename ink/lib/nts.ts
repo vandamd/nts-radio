@@ -93,6 +93,7 @@ export async function fetchMixtapeTitles(): Promise<MixtapeTitles> {
   const response = await fetch(FIRESTORE_QUERY_URL, {
     body: JSON.stringify({
       structuredQuery: {
+        select: { fields: [{ fieldPath: "mixtape_alias" }, { fieldPath: "title" }] },
         from: [{ collectionId: "mixtape_titles" }],
         // Mixtapes change titles every hour or two, so recent titles cover every alias.
         limit: 100,

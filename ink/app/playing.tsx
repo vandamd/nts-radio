@@ -3,14 +3,19 @@ import { useEffect, useState } from "react";
 import { queueItem, useRadio } from "../lib/radio";
 import type { LiveProgramme } from "../lib/streams";
 
-function useNow(enabled: boolean) {
+/**
+ * The time, kept current while a live show is on. The bar is under 1000px wide, so updating every
+ * thousandth of the show moves it less than a pixel at a time.
+ */
+function useNow(programme: LiveProgramme | undefined) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!enabled) return;
+    if (!programme) return;
     setNow(Date.now());
-    const interval = setInterval(() => setNow(Date.now()), 1000);
+    const duration = Date.parse(programme.endTime) - Date.parse(programme.startTime);
+    const interval = setInterval(() => setNow(Date.now()), Math.max(1000, duration / 1000));
     return () => clearInterval(interval);
-  }, [enabled]);
+  }, [programme]);
   return now;
 }
 
@@ -33,7 +38,7 @@ export default function Playing() {
   const { player, programmes, mixtapeTitles, stream, starting, play } = useRadio();
   const { state } = player;
   const programme = stream?.kind === "live" ? programmes[stream.channel] : undefined;
-  const now = useNow(!!programme);
+  const now = useNow(programme);
   const [failure, setFailure] = useState<string | null>(null);
 
   if (!stream) {
