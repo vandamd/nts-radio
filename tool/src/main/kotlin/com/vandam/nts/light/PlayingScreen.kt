@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightIcon
@@ -51,6 +52,7 @@ private const val SIDE_UNITS = 2.35f
 private const val BAR_UNITS = 0.375f
 private const val TRACK_UNITS = 0.125f
 private const val CONTROL_UNITS = 1.74f
+private const val CENTRE_LIFT_UNITS = 1.85f
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
@@ -98,63 +100,76 @@ private fun Playing(station: Station) {
     val mixtapeTitles by Radio.mixtapeTitles.collectAsState()
     val playback by Radio.playback.collectAsState()
     val failed by Radio.failed.collectAsState()
+    val settings by SettingsStore.settings.collectAsState()
+    val hideImage = settings?.hidePlayingImage ?: true
 
     // Show new details once their cover is ready (or after a second), so the screen changes together.
     val target = Radio.nowPlaying(station, programmes, mixtapeTitles)
     var shown by remember { mutableStateOf(Shown(target, Radio.decodedCover(target.coverUrl))) }
-    LaunchedEffect(target) {
-        val url = target.coverUrl
+    LaunchedEffect(target, hideImage) {
+        val url = target.coverUrl?.takeUnless { hideImage }
         val cover = url?.let { withTimeoutOrNull(COVER_WAIT_MS) { Radio.awaitCover(it) } }
         shown = Shown(target, cover)
         if (url != null && cover == null) shown = Shown(target, Radio.awaitCover(url))
     }
 
-    Spacer(Modifier.height(0.2f.gridUnitsAsDp()))
-    Box(Modifier.size(COVER_UNITS.gridUnitsAsDp())) {
-        shown.cover?.let { cover ->
-            Image(
-                bitmap = cover,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-    Spacer(Modifier.height(1f.gridUnitsAsDp()))
+    // Without the cover, the details and controls sit in the middle of the screen, lifted to match Ink.
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SIDE_UNITS.gridUnitsAsDp()),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = if (hideImage) CENTRE_LIFT_UNITS.gridUnitsAsDp() else 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (hideImage) Arrangement.Center else Arrangement.Top,
     ) {
-        LightText(
-            text = shown.details.station.title,
-            variant = LightTextVariant.Copy,
-            align = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        LightText(
-            text = if (failed) "Couldn't play this stream" else shown.details.subtitle,
-            variant = LightTextVariant.Detail,
-            align = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(0.975f.gridUnitsAsDp()))
-        // Mixtapes have no schedule; the empty space keeps play and pause in the same place.
-        ShowProgress(shown.details.programme)
-        Spacer(Modifier.height(1.075f.gridUnitsAsDp()))
-        Box(
-            modifier = Modifier.height(CONTROL_UNITS.gridUnitsAsDp()),
-            contentAlignment = Alignment.Center,
+        if (!hideImage) {
+            Spacer(Modifier.height(0.2f.gridUnitsAsDp()))
+            Box(Modifier.size(COVER_UNITS.gridUnitsAsDp())) {
+                shown.cover?.let { cover ->
+                    Image(
+                        bitmap = cover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(1f.gridUnitsAsDp()))
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = SIDE_UNITS.gridUnitsAsDp()),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (playback == PlaybackState.Loading) {
-                LightText(text = "Loading...", variant = LightTextVariant.Detail)
-            } else {
-                LightIcon(
-                    icon = if (playback == PlaybackState.Playing) LightIcons.PAUSE else LightIcons.PLAY,
-                    size = CONTROL_UNITS,
-                    modifier = Modifier.lightClickable { Radio.toggle() },
-                )
+            LightText(
+                text = shown.details.station.title,
+                variant = LightTextVariant.Copy,
+                align = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            LightText(
+                text = if (failed) "Couldn't play this stream" else shown.details.subtitle,
+                variant = LightTextVariant.Detail,
+                align = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(0.975f.gridUnitsAsDp()))
+            // Mixtapes have no schedule; the empty space keeps play and pause in the same place.
+            ShowProgress(shown.details.programme)
+            Spacer(Modifier.height(1.075f.gridUnitsAsDp()))
+            Box(
+                modifier = Modifier.height(CONTROL_UNITS.gridUnitsAsDp()),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (playback == PlaybackState.Loading) {
+                    LightText(text = "Loading...", variant = LightTextVariant.Detail)
+                } else {
+                    LightIcon(
+                        icon = if (playback == PlaybackState.Playing) LightIcons.PAUSE else LightIcons.PLAY,
+                        size = CONTROL_UNITS,
+                        modifier = Modifier.lightClickable { Radio.toggle() },
+                    )
+                }
             }
         }
     }

@@ -195,8 +195,8 @@ object Radio {
     }
 
     /**
-     * Starts a station and opens the playing screen once its details and cover are ready, so the
-     * screen appears complete with only the audio still loading.
+     * Starts a station and opens the playing screen once its details and any cover it shows are
+     * ready, so the screen appears complete with only the audio still loading.
      */
     fun open(station: Station, showPlaying: () -> Unit) {
         play(station)
@@ -204,7 +204,8 @@ object Radio {
         opening?.cancel()
         opening = scope.launch {
             detailsLoaded.await()
-            val cover = nowPlaying(station).coverUrl
+            val hideImage = SettingsStore.settings.filterNotNull().first().hidePlayingImage
+            val cover = nowPlaying(station).coverUrl?.takeUnless { hideImage }
             if (cover != null) withTimeoutOrNull(COVER_WAIT_MS) { awaitCover(cover) }
             showPlaying()
         }

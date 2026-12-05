@@ -22,6 +22,7 @@ import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.audio.DefaultLightAudio
 import com.thelightphone.sdk.ui.LightBarButton
+import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightLazyScrollView
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
@@ -35,11 +36,13 @@ import com.thelightphone.sdk.ui.lightClickable
 
 private const val ROW_HEIGHT_UNITS = 3.7f
 private const val THUMBNAIL_UNITS = 3.2f
+private const val SETTINGS_ICON_UNITS = 1.25f
 
 @InitialScreen
 class StationsScreen(sealedActivity: SealedLightActivity) : RadioScreen(sealedActivity) {
 
     init {
+        SettingsStore.load(lightContext.dataStore)
         Radio.start(lightContext.filesDir)
         Radio.connect(DefaultLightAudio(sealedActivity))
     }
@@ -47,6 +50,8 @@ class StationsScreen(sealedActivity: SealedLightActivity) : RadioScreen(sealedAc
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
+        val settings by SettingsStore.settings.collectAsState()
+        val hideImages = settings?.hideListImages ?: true
 
         LightTheme(colors = themeColors) {
             Column(
@@ -55,6 +60,11 @@ class StationsScreen(sealedActivity: SealedLightActivity) : RadioScreen(sealedAc
                     .background(LightThemeTokens.colors.background),
             ) {
                 LightTopBar(
+                    leftButton = LightBarButton.LightIcon(
+                        icon = LightIcons.SETTINGS,
+                        sizeUnits = SETTINGS_ICON_UNITS,
+                        onClick = { navigateTo(::SettingsScreen) },
+                    ),
                     center = LightTopBarCenter.Text("NTS Radio"),
                     rightButton = LightBarButton.Icon(
                         painter = painterResource(R.drawable.ic_graphic_eq),
@@ -71,7 +81,7 @@ class StationsScreen(sealedActivity: SealedLightActivity) : RadioScreen(sealedAc
                     uniformItemHeightGridUnits = ROW_HEIGHT_UNITS,
                 ) {
                     items(STATIONS, key = { it.id }) { station ->
-                        StationRow(station) { Radio.open(station) { navigateTo(::PlayingScreen) } }
+                        StationRow(station, hideImages) { Radio.open(station) { navigateTo(::PlayingScreen) } }
                     }
                 }
             }
@@ -80,7 +90,7 @@ class StationsScreen(sealedActivity: SealedLightActivity) : RadioScreen(sealedAc
 }
 
 @Composable
-private fun StationRow(station: Station, onClick: () -> Unit) {
+private fun StationRow(station: Station, hideImage: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -88,18 +98,21 @@ private fun StationRow(station: Station, onClick: () -> Unit) {
             .lightClickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(station.thumbnail),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(THUMBNAIL_UNITS.gridUnitsAsDp()),
-        )
+        if (!hideImage) {
+            Image(
+                painter = painterResource(station.thumbnail),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .padding(end = 1f.gridUnitsAsDp())
+                    .size(THUMBNAIL_UNITS.gridUnitsAsDp()),
+            )
+        }
         LightText(
             text = station.title,
             variant = LightTextVariant.Copy,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 1f.gridUnitsAsDp()),
         )
     }
 }
