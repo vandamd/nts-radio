@@ -1,6 +1,6 @@
 # NTS Radio (Light SDK)
 
-The same app as [`ink/`](../ink), built with the [Light SDK](https://github.com/lightphone/light-sdk) v0.3.0.
+The same app as [`ink/`](../ink), built with the [Light SDK](https://github.com/lightphone/light-sdk) v0.4.2.
 
 ## Build
 
