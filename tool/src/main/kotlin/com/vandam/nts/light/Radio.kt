@@ -1,6 +1,8 @@
 package com.vandam.nts.light
 
 import androidx.compose.ui.graphics.ImageBitmap
+import com.thelightphone.sdk.SealedLightActivity
+import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.audio.LightAudio
 import com.thelightphone.sdk.audio.LightAudioItem
 import com.thelightphone.sdk.audio.LightAudioPlayback
@@ -8,19 +10,26 @@ import com.thelightphone.sdk.audio.LightAudioPlayer
 import com.thelightphone.sdk.audio.LightAudioSource
 import com.thelightphone.sdk.audio.LightMediaMetadata
 import com.thelightphone.sdk.audio.LightPlayerSpec
-import java.time.Instant
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,50 +44,62 @@ data class NowPlaying(
     val programme: Programme?,
 )
 
+private class Cover(val url: String, val image: ImageBitmap)
+
 private const val REFRESH_INTERVAL_MS = 60_000L
+
+// NTS keeps listing a show for a few minutes after it ends.
+private const val ENDED_SHOW_RETRY_MS = 10_000L
 
 // Ink's playing screen waits up to a second for a new cover; this matches it.
 internal const val COVER_WAIT_MS = 1_000L
 
-// Covers are drawn at about half the screen width.
-private const val COVER_SIZE_PX = 520
-
 object Radio {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val api = NtsApi()
+    private lateinit var api: NtsApi
     private val detailsLoaded = CompletableDeferred<Unit>()
     private val playerReady = CompletableDeferred<LightAudioPlayer>()
     private var opening: Job? = null
+    private var refreshedAt = 0L
 
     private val _programmes = MutableStateFlow<Map<Int, Programme>>(emptyMap())
     private val _mixtapeTitles = MutableStateFlow<Map<String, String>>(emptyMap())
-    private val _covers = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    private val coverFiles = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
     private val _station = MutableStateFlow<Station?>(null)
     private val _playback = MutableStateFlow(PlaybackState.Stopped)
     private val _failed = MutableStateFlow(false)
+    private val visible = MutableStateFlow(false)
 
     val programmes: StateFlow<Map<Int, Programme>> = _programmes.asStateFlow()
     val mixtapeTitles: StateFlow<Map<String, String>> = _mixtapeTitles.asStateFlow()
-    val covers: StateFlow<Map<String, ImageBitmap>> = _covers.asStateFlow()
     val station: StateFlow<Station?> = _station.asStateFlow()
     val playback: StateFlow<PlaybackState> = _playback.asStateFlow()
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
-    fun start() {
+    // Only the current station's cover is decoded; the others stay compressed until they are shown.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val cover: StateFlow<Cover?> = combine(_station, _programmes, coverFiles) { station, programmes, files ->
+        station?.let { nowPlaying(it, programmes).coverUrl }?.let { url -> files[url]?.let { url to it } }
+    }
+        .distinctUntilChanged()
+        .mapLatest { file -> file?.let { (url, bytes) -> runCatching { Cover(url, decodeCover(bytes)) }.getOrNull() } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Starts loading station details, keeping downloaded covers under [files]. */
+    fun start(files: File) {
+        if (::api.isInitialized) return
+        api = NtsApi(File(files, "covers"))
         scope.launch {
-            // Keep the last successful details when the network fails.
-            val programmes = scope.launch { runCatching { _programmes.value = api.liveProgrammes() } }
-            val titles = scope.launch { runCatching { _mixtapeTitles.value = api.mixtapeTitles() } }
-            programmes.join()
-            titles.join()
+            refresh()
             detailsLoaded.complete(Unit)
             loadCovers()
-            while (true) {
-                delay(REFRESH_INTERVAL_MS)
-                refresh()
-            }
         }
-        scope.launch { refreshWhenShowsEnd() }
+        scope.launch { visible.collectLatest { if (it) keepFresh() } }
+    }
+
+    /** Tells the radio whether one of its screens is showing, so details refresh only while they are seen. */
+    fun setVisible(isVisible: Boolean) {
+        visible.value = isVisible
     }
 
     /**
@@ -108,36 +129,53 @@ object Radio {
         scope.launch { player.error.collect { _failed.value = it != null } }
     }
 
+    /** Keeps the last successful details when the network fails. */
     private suspend fun refresh() {
-        runCatching { _programmes.value = api.liveProgrammes() }
-        runCatching { _mixtapeTitles.value = api.mixtapeTitles() }
-        loadCovers()
+        refreshedAt = System.currentTimeMillis()
+        coroutineScope {
+            launch { runCatching { _programmes.value = api.liveProgrammes() } }
+            launch { runCatching { _mixtapeTitles.value = api.mixtapeTitles() } }
+        }
     }
 
-    /** Refresh as soon as the current live show ends so the next one appears on time. */
-    private suspend fun refreshWhenShowsEnd() {
+    /** Refreshes every minute, and as soon as a live show ends so the next one appears on time. */
+    private suspend fun keepFresh() {
+        detailsLoaded.await()
         while (true) {
-            val nextEnd = _programmes.value.values.minOfOrNull { it.end }
-            val wait = nextEnd?.let { it.toEpochMilli() - System.currentTimeMillis() + 1_000 } ?: REFRESH_INTERVAL_MS
-            delay(wait.coerceAtLeast(1_000))
-            if (nextEnd != null && Instant.now() >= nextEnd) {
-                runCatching { _programmes.value = api.liveProgrammes() }
+            delay(nextRefreshAt() - System.currentTimeMillis())
+            // Leaving the screen mid-refresh must not drop half of it.
+            scope.launch {
+                refresh()
                 loadCovers()
+            }.join()
+        }
+    }
+
+    private fun nextRefreshAt(): Long {
+        val regular = refreshedAt + REFRESH_INTERVAL_MS
+        val showEnd = _programmes.value.values.minOfOrNull { it.end.toEpochMilli() + 1_000 } ?: return regular
+        return if (showEnd > refreshedAt) minOf(showEnd, regular) else refreshedAt + ENDED_SHOW_RETRY_MS
+    }
+
+    /**
+     * Downloads every station's cover up front so switching stations shows its artwork straight away,
+     * and forgets the artwork of shows that have ended.
+     */
+    private suspend fun loadCovers() = coroutineScope {
+        val urls = STATIONS.mapNotNull { nowPlaying(it).coverUrl }.toSet()
+        coverFiles.update { files -> files.filterKeys { it in urls } }
+        for (url in urls - coverFiles.value.keys) {
+            launch {
+                runCatching { api.cover(url) }.onSuccess { bytes -> coverFiles.update { it + (url to bytes) } }
             }
         }
     }
 
-    /** Loads every station's cover up front so switching stations shows its artwork straight away. */
-    private suspend fun loadCovers() = coroutineScope {
-        val urls = STATIONS.mapNotNull { nowPlaying(it).coverUrl }.toSet() - _covers.value.keys
-        for (url in urls) {
-            launch {
-                runCatching { api.cover(url, COVER_SIZE_PX) }.onSuccess { cover ->
-                    _covers.update { it + (url to cover) }
-                }
-            }
-        }
-    }
+    /** The cover at [url], if it is the current station's and already decoded. */
+    fun decodedCover(url: String?): ImageBitmap? = cover.value?.takeIf { it.url == url }?.image
+
+    /** Waits for the cover at [url] to be decoded, once it is the current station's. */
+    suspend fun awaitCover(url: String): ImageBitmap = cover.filterNotNull().first { it.url == url }.image
 
     fun nowPlaying(
         station: Station,
@@ -167,7 +205,7 @@ object Radio {
         opening = scope.launch {
             detailsLoaded.await()
             val cover = nowPlaying(station).coverUrl
-            if (cover != null) withTimeoutOrNull(COVER_WAIT_MS) { _covers.first { cover in it } }
+            if (cover != null) withTimeoutOrNull(COVER_WAIT_MS) { awaitCover(cover) }
             showPlaying()
         }
     }
@@ -201,4 +239,13 @@ object Radio {
             metadata = LightMediaMetadata(title = station.title, artist = details.subtitle, album = "NTS Radio"),
         )
     }
+}
+
+/** A screen showing the radio, which keeps its details fresh while one is visible. */
+abstract class RadioScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
+    override fun willShow() = Radio.setVisible(true)
+
+    override fun willHide() = Radio.setVisible(false)
+
+    override fun onAppPause() = Radio.setVisible(false)
 }

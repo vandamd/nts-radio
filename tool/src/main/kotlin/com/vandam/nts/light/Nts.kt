@@ -3,22 +3,13 @@ package com.vandam.nts.light
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.request.get
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.readRawBytes
-import io.ktor.http.ContentType
-import io.ktor.http.contentType
-import io.ktor.http.isSuccess
-import io.ktor.serialization.kotlinx.json.json
+import java.io.File
+import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -28,6 +19,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.Cache
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
 data class Programme(
     val title: String,
@@ -83,6 +82,12 @@ private data class StringValue(val stringValue: String)
 // The playing screen waits for details, so a stalled request must not hold it back for long.
 private const val REQUEST_TIMEOUT_MS = 8_000L
 
+// Covers never change at their URLs, so later launches load them from disk.
+private const val COVER_CACHE_BYTES = 10L * 1024 * 1024
+
+// Covers are drawn at about half the screen width.
+private const val COVER_SIZE_PX = 520
+
 private const val API_URL = "https://www.nts.live/api/v2"
 
 // Public key the NTS mobile app uses to read its Firestore metadata.
@@ -93,6 +98,12 @@ private const val FIRESTORE_QUERY_URL =
 // Mixtapes change titles every hour or two, so recent titles cover every alias.
 private val LATEST_TITLES_QUERY = buildJsonObject {
     putJsonObject("structuredQuery") {
+        putJsonObject("select") {
+            putJsonArray("fields") {
+                addJsonObject { put("fieldPath", "mixtape_alias") }
+                addJsonObject { put("fieldPath", "title") }
+            }
+        }
         putJsonArray("from") { addJsonObject { put("collectionId", "mixtape_titles") } }
         put("limit", 100)
         putJsonArray("orderBy") {
@@ -102,7 +113,9 @@ private val LATEST_TITLES_QUERY = buildJsonObject {
             }
         }
     }
-}
+}.toString().toRequestBody("application/json".toMediaType())
+
+private val json = Json { ignoreUnknownKeys = true }
 
 private val NAMED_ENTITIES = mapOf("amp" to "&", "apos" to "'", "gt" to ">", "lt" to "<", "quot" to "\"")
 private val ENTITY = Regex("&(amp|apos|gt|lt|quot|#(\\d+)|#x([\\da-f]+));", RegexOption.IGNORE_CASE)
@@ -116,20 +129,50 @@ private fun decodeHtmlEntities(value: String) = value.replace(ENTITY) { match ->
     }
 }
 
-class NtsApi {
-    private val client = HttpClient(OkHttp) {
-        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        install(HttpTimeout) { requestTimeoutMillis = REQUEST_TIMEOUT_MS }
-    }
+/** Requests the body of a successful response, cancelling the call if the caller is cancelled. */
+private suspend fun OkHttpClient.fetch(request: Request): ByteArray = suspendCancellableCoroutine { continuation ->
+    val call = newCall(request)
+    continuation.invokeOnCancellation { call.cancel() }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
 
-    private fun HttpResponse.ensureSuccess() = apply {
-        if (!status.isSuccess()) error("NTS returned ${status.value}")
-    }
+        override fun onResponse(call: Call, response: Response) {
+            val body = runCatching {
+                response.use {
+                    if (!it.isSuccessful) throw IOException("NTS returned ${it.code}")
+                    it.body.bytes()
+                }
+            }
+            continuation.resumeWith(body)
+        }
+    })
+}
 
-    suspend fun liveProgrammes(): Map<Int, Programme> {
+/** Decodes a cover at roughly the size the playing screen draws it. */
+suspend fun decodeCover(bytes: ByteArray): ImageBitmap = withContext(Dispatchers.Default) {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    // The cover is cropped to a square, so its shorter side is the one that must stay large enough.
+    val side = minOf(bounds.outWidth, bounds.outHeight)
+    var sample = 1
+    while (side / (sample * 2) >= COVER_SIZE_PX) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw IOException("Unreadable cover")
+    bitmap.asImageBitmap()
+}
+
+/** Talks to NTS off the main thread, keeping its covers in [coverCache]. */
+class NtsApi(private val coverCache: File) {
+    private val client by lazy {
+        OkHttpClient.Builder().callTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    }
+    private val coverClient by lazy { client.newBuilder().cache(Cache(coverCache, COVER_CACHE_BYTES)).build() }
+
+    suspend fun liveProgrammes(): Map<Int, Programme> = withContext(Dispatchers.IO) {
         val cacheKey = System.currentTimeMillis() / 60_000
-        val response: LiveResponse = client.get("$API_URL/live?cache=$cacheKey").ensureSuccess().body()
-        return response.results.mapNotNull { channel ->
+        val body = client.fetch(Request.Builder().url("$API_URL/live?cache=$cacheKey").build())
+        val response = json.decodeFromString<LiveResponse>(body.decodeToString())
+        response.results.mapNotNull { channel ->
             val number = channel.channelName.toIntOrNull()?.takeIf { it == 1 || it == 2 }
             val now = channel.now
             if (number == null || now == null) return@mapNotNull null
@@ -144,30 +187,18 @@ class NtsApi {
     }
 
     /** The current title of every mixtape, keyed by alias, from one query of the latest titles. */
-    suspend fun mixtapeTitles(): Map<String, String> {
-        val results: List<QueryResult> = client.post(FIRESTORE_QUERY_URL) {
-            contentType(ContentType.Application.Json)
-            setBody(LATEST_TITLES_QUERY)
-        }.ensureSuccess().body()
+    suspend fun mixtapeTitles(): Map<String, String> = withContext(Dispatchers.IO) {
+        val body = client.fetch(Request.Builder().url(FIRESTORE_QUERY_URL).post(LATEST_TITLES_QUERY).build())
+        val results = json.decodeFromString<List<QueryResult>>(body.decodeToString())
         val titles = mutableMapOf<String, String>()
         for (fields in results.mapNotNull { it.document?.fields }) {
             titles.putIfAbsent(fields.alias.stringValue, fields.title.stringValue)
         }
-        return titles
+        titles
     }
 
-    /** Downloads a cover, decoded at roughly the size the playing screen draws it. */
-    suspend fun cover(url: String, size: Int): ImageBitmap {
-        val bytes = client.get(url).ensureSuccess().readRawBytes()
-        return withContext(Dispatchers.Default) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= size) sample *= 2
-            val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                ?: error("Could not decode $url")
-            bitmap.asImageBitmap()
-        }
+    /** Downloads a cover's image file, or reads it from the disk cache. */
+    suspend fun cover(url: String): ByteArray = withContext(Dispatchers.IO) {
+        coverClient.fetch(Request.Builder().url(url).build())
     }
 }

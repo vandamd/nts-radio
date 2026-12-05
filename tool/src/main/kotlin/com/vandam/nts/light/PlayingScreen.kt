@@ -2,7 +2,6 @@ package com.vandam.nts.light
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,16 +16,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIcons
@@ -37,12 +38,12 @@ import com.thelightphone.sdk.ui.LightThemeController
 import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.gridUnitsAsDp
+import com.thelightphone.sdk.ui.lightClickable
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val COVER_UNITS = 12.75f
@@ -53,7 +54,7 @@ private const val CONTROL_UNITS = 1.74f
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
-class PlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
+class PlayingScreen(sealedActivity: SealedLightActivity) : RadioScreen(sealedActivity) {
 
     @Composable
     override fun Content() {
@@ -75,6 +76,9 @@ class PlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Uni
     }
 }
 
+/** The details on screen, with their cover once it is decoded. */
+private data class Shown(val details: NowPlaying, val cover: ImageBitmap?)
+
 @Composable
 private fun NothingPlaying() {
     Column(
@@ -92,21 +96,22 @@ private fun NothingPlaying() {
 private fun Playing(station: Station) {
     val programmes by Radio.programmes.collectAsState()
     val mixtapeTitles by Radio.mixtapeTitles.collectAsState()
-    val covers by Radio.covers.collectAsState()
     val playback by Radio.playback.collectAsState()
     val failed by Radio.failed.collectAsState()
 
     // Show new details once their cover is ready (or after a second), so the screen changes together.
     val target = Radio.nowPlaying(station, programmes, mixtapeTitles)
-    var shown by remember { mutableStateOf(target) }
+    var shown by remember { mutableStateOf(Shown(target, Radio.decodedCover(target.coverUrl))) }
     LaunchedEffect(target) {
-        target.coverUrl?.let { url -> withTimeoutOrNull(COVER_WAIT_MS) { Radio.covers.first { url in it } } }
-        shown = target
+        val url = target.coverUrl
+        val cover = url?.let { withTimeoutOrNull(COVER_WAIT_MS) { Radio.awaitCover(it) } }
+        shown = Shown(target, cover)
+        if (url != null && cover == null) shown = Shown(target, Radio.awaitCover(url))
     }
 
     Spacer(Modifier.height(0.2f.gridUnitsAsDp()))
     Box(Modifier.size(COVER_UNITS.gridUnitsAsDp())) {
-        shown.coverUrl?.let { covers[it] }?.let { cover ->
+        shown.cover?.let { cover ->
             Image(
                 bitmap = cover,
                 contentDescription = null,
@@ -121,14 +126,14 @@ private fun Playing(station: Station) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         LightText(
-            text = shown.station.title,
+            text = shown.details.station.title,
             variant = LightTextVariant.Copy,
             align = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         LightText(
-            text = if (failed) "Couldn't play this stream" else shown.subtitle,
+            text = if (failed) "Couldn't play this stream" else shown.details.subtitle,
             variant = LightTextVariant.Detail,
             align = TextAlign.Center,
             maxLines = 1,
@@ -136,7 +141,7 @@ private fun Playing(station: Station) {
         )
         Spacer(Modifier.height(0.975f.gridUnitsAsDp()))
         // Mixtapes have no schedule; the empty space keeps play and pause in the same place.
-        ShowProgress(shown.programme)
+        ShowProgress(shown.details.programme)
         Spacer(Modifier.height(1.075f.gridUnitsAsDp()))
         Box(
             modifier = Modifier.height(CONTROL_UNITS.gridUnitsAsDp()),
@@ -148,7 +153,7 @@ private fun Playing(station: Station) {
                 LightIcon(
                     icon = if (playback == PlaybackState.Playing) LightIcons.PAUSE else LightIcons.PLAY,
                     size = CONTROL_UNITS,
-                    modifier = Modifier.clickable { Radio.toggle() },
+                    modifier = Modifier.lightClickable { Radio.toggle() },
                 )
             }
         }
@@ -159,10 +164,14 @@ private fun Playing(station: Station) {
 @Composable
 private fun ShowProgress(programme: Programme?) {
     var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(programme) {
-        while (programme != null) {
+    var width by remember { mutableIntStateOf(0) }
+    // The bar grows a pixel every few seconds, so it only updates that often.
+    LaunchedEffect(programme, width) {
+        if (programme == null || width == 0) return@LaunchedEffect
+        val tick = (Duration.between(programme.start, programme.end).toMillis() / width).coerceAtLeast(1_000)
+        while (true) {
             now = Instant.now()
-            delay(1_000)
+            delay(tick)
         }
     }
     val fraction = programme?.let {
@@ -171,7 +180,10 @@ private fun ShowProgress(programme: Programme?) {
     }
     Column(Modifier.fillMaxWidth()) {
         Box(
-            modifier = Modifier.fillMaxWidth().height(BAR_UNITS.gridUnitsAsDp()),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(BAR_UNITS.gridUnitsAsDp())
+                .onSizeChanged { width = it.width },
             contentAlignment = Alignment.CenterStart,
         ) {
             if (fraction != null) {

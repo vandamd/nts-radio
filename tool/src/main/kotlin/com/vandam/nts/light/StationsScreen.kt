@@ -2,7 +2,6 @@ package com.vandam.nts.light
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +20,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.audio.DefaultLightAudio
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightLazyScrollView
@@ -33,14 +31,16 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
+import com.thelightphone.sdk.ui.lightClickable
 
 private const val ROW_HEIGHT_UNITS = 3.7f
 private const val THUMBNAIL_UNITS = 3.2f
 
 @InitialScreen
-class StationsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
+class StationsScreen(sealedActivity: SealedLightActivity) : RadioScreen(sealedActivity) {
 
     init {
+        Radio.start(lightContext.filesDir)
         Radio.connect(DefaultLightAudio(sealedActivity))
     }
 
@@ -85,7 +85,7 @@ private fun StationRow(station: Station, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(ROW_HEIGHT_UNITS.gridUnitsAsDp())
-            .clickable(onClick = onClick),
+            .lightClickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
