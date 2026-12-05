@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -17,6 +18,8 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -77,6 +80,9 @@ private data class TitleFields(
 @Serializable
 private data class StringValue(val stringValue: String)
 
+// The playing screen waits for details, so a stalled request must not hold it back for long.
+private const val REQUEST_TIMEOUT_MS = 8_000L
+
 private const val API_URL = "https://www.nts.live/api/v2"
 
 // Public key the NTS mobile app uses to read its Firestore metadata.
@@ -113,6 +119,7 @@ private fun decodeHtmlEntities(value: String) = value.replace(ENTITY) { match ->
 class NtsApi {
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        install(HttpTimeout) { requestTimeoutMillis = REQUEST_TIMEOUT_MS }
     }
 
     private fun HttpResponse.ensureSuccess() = apply {
@@ -152,13 +159,15 @@ class NtsApi {
     /** Downloads a cover, decoded at roughly the size the playing screen draws it. */
     suspend fun cover(url: String, size: Int): ImageBitmap {
         val bytes = client.get(url).ensureSuccess().readRawBytes()
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= size) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            ?: error("Could not decode $url")
-        return bitmap.asImageBitmap()
+        return withContext(Dispatchers.Default) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= size) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                ?: error("Could not decode $url")
+            bitmap.asImageBitmap()
+        }
     }
 }

@@ -14,12 +14,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -126,11 +128,13 @@ object Radio {
     }
 
     /** Loads every station's cover up front so switching stations shows its artwork straight away. */
-    private suspend fun loadCovers() {
-        val urls = STATIONS.mapNotNull { nowPlaying(it).coverUrl }.filter { it !in _covers.value }
+    private suspend fun loadCovers() = coroutineScope {
+        val urls = STATIONS.mapNotNull { nowPlaying(it).coverUrl }.toSet() - _covers.value.keys
         for (url in urls) {
-            runCatching { api.cover(url, COVER_SIZE_PX) }.onSuccess { cover ->
-                _covers.value = _covers.value + (url to cover)
+            launch {
+                runCatching { api.cover(url, COVER_SIZE_PX) }.onSuccess { cover ->
+                    _covers.update { it + (url to cover) }
+                }
             }
         }
     }
