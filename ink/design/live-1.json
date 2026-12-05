@@ -1,0 +1,45 @@
+{
+  "controllers": {
+    "audio": {
+      "ready": true,
+      "loading": false,
+      "index": 0,
+      "durationMs": 0,
+      "queueRevision": 1,
+      "repeat": "off",
+      "shuffle": false,
+      "positionMs": 0,
+      "speed": 1,
+      "skipSilence": false,
+      "voiceBoost": false,
+      "silenceSavedMs": 0,
+      "status": "playing",
+      "playWhenReady": true,
+      "queue": [
+        {
+          "id": "live-1",
+          "src": "https://stream-relay-geo.ntslive.net/stream",
+          "title": "NTS Live 1",
+          "artist": "SHANNEN SP",
+          "album": "NTS Radio",
+          "artwork": "https://media2.ntslive.co.uk/resize/800x800/e6c6eb98-5123-4563-89b0-08e64d95f8b5_1717718400.jpeg"
+        }
+      ],
+      "id": "live-1",
+      "src": "https://stream-relay-geo.ntslive.net/stream",
+      "title": "NTS Live 1",
+      "artist": "SHANNEN SP",
+      "album": "NTS Radio",
+      "artwork": "https://media2.ntslive.co.uk/resize/800x800/e6c6eb98-5123-4563-89b0-08e64d95f8b5_1717718400.jpeg"
+    }
+  },
+  "images": {
+    "https://media2.ntslive.co.uk/resize/800x800/e6c6eb98-5123-4563-89b0-08e64d95f8b5_1717718400.jpeg": "design/covers/live-1.jpg",
+    "https://media2.ntslive.co.uk/resize/800x800/cf5afb01-5a68-4fa0-a1c6-415b35d09ed6_1542931200.jpeg": "design/covers/poolside.jpg",
+    "https://media2.ntslive.co.uk/resize/800x800/53026366-cf7c-4a57-af5c-c894d2375dc6_1626220800.jpeg": "design/covers/feelings.jpg"
+  },
+  "calls": {
+    "network.images-keep": null,
+    "audio.activate": null
+  }
+}

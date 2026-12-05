@@ -1,0 +1,24 @@
+{
+  "dependencies": {
+    "@ink/audio": "npm:ink-framework-audio@0.1.0-alpha.26",
+    "@ink/files": "npm:ink-framework-files@0.1.0-alpha.26",
+    "@ink/lightos": "npm:ink-framework-lightos@0.1.0-alpha.26",
+    "@ink/network": "npm:ink-framework-network@0.1.0-alpha.26",
+    "@ink/store": "npm:ink-framework-store@0.1.0-alpha.26",
+    "ink": "npm:ink-framework@0.1.0-alpha.26",
+    "react": "19.2.8",
+    "valibot": "1.5.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "typescript": "5.9.3"
+  },
+  "name": "com-vandam-nts",
+  "private": true,
+  "scripts": {
+    "build": "ink build",
+    "check": "ink check",
+    "dev": "ink dev",
+    "screenshots": "sh design/screenshots.sh"
+  }
+}

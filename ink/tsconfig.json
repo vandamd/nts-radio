@@ -1,0 +1,4 @@
+{
+  "extends": "ink/tsconfig",
+  "include": ["**/*.ts", "**/*.tsx"]
+}
